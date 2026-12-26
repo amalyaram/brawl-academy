@@ -87,7 +87,7 @@ function arrayVis(r, c, bag) { var o = '<div class="arr">'; for (var i = 0; i < 
 function albumCount(id) { return (S.album[id] || []).length; }
 function totalStickers() { var n = 0; for (var k in S.album) n += S.album[k].length; return n; }
 function stickerHtml(p, have, isNew) {
-  return '<div class="sticker' + (have ? '' : ' locked') + (isNew ? ' new' : '') + '">' + jersey(p.team, have ? p.num : '?', 'sm') + '<div>' + (have ? esc(p.he) : '???') + '</div><div class="en">' + (have ? esc(p.en) : '') + '</div></div>';
+  return '<div class="sticker' + (have ? '' : ' locked') + (isNew ? ' new' : '') + '"' + (have ? '' : ' data-a="howGet"') + '>' + jersey(p.team, have ? p.num : '?', 'sm') + '<div>' + (have ? esc(p.he) : '???') + '</div><div class="en">' + (have ? esc(p.en) : '') + '</div></div>';
 }
 function capOf(n) { return C.captains[n]; }
 function terms(list) { return '<div class="terms">' + list.map(function (t) { return '<button class="term" data-a="sayWord" data-v="' + esc(t[0]) + '"><b>' + esc(t[0]) + '</b> 🔊<span>' + esc(t[1]) + '</span></button>'; }).join('') + '</div>'; }
@@ -267,15 +267,15 @@ var screens = {
       '<div class="card flat"><p class="muted">💡 חילוק זה ההפך של כפל: כדי לפתור <b class="ltri">24 ÷ 8</b>, מחפשים את 24 בשורה של פדרי (8) ורואים באיזו עמודה הוא. 3!</p><p class="muted">הלוח נצבע ירוק כשעונים נכון, בלי עזרה, ביומיים שונים.</p></div>';
   },
   comp: function () {
-    return topbar('goHome', 'המועדון שלי') + '<p class="center muted">השחקנים של המועדון מופיעים בשאלות, והמדבקות שלהם בחפיסות.</p><div class="grid2">' + D.competitions.map(function (c) {
+    return topbar('goHome', 'המועדון שלי') + '<p class="center">בוחרים ליגה ואז קבוצה. אחרי כל אימון מקבלים <b>3 שחקנים</b> של הקבוצה שבחרת.</p><div class="grid2">' + D.competitions.map(function (c) {
       return '<button class="tile" data-a="pickComp" data-v="' + c.id + '"><span class="ic">' + c.icon + '</span><span class="nm">' + esc(c.name) + '</span><span class="sub">' + c.teams.length + ' קבוצות</span></button>';
     }).join('') + '</div>';
   },
   team: function () {
     var c = D.competitions.filter(function (x) { return x.id === V.comp; })[0] || D.competitions[0];
-    return topbar('goComp', c.icon + ' ' + esc(c.name)) + '<div class="grid3">' + c.teams.map(function (id) {
+    return topbar('goComp', c.icon + ' ' + esc(c.name)) + '<p class="center">גע בקבוצה כדי לראות את השחקנים שלה ולאסוף אותם.</p><div class="grid3">' + c.teams.map(function (id) {
       var t = team(id), n = E.roster(id).length;
-      return '<button class="tile' + (S.trophies[id] ? ' done' : '') + (id === S.club ? ' mine' : '') + '" data-a="pickTeam" data-v="' + id + '">' + jersey(id, S.trophies[id] ? '🏆' : t.flag, 'sm') + '<span class="nm sm">' + esc(t.name) + '</span><span class="cnt">' + albumCount(id) + '/' + n + '</span></button>';
+      return '<button class="tile' + (S.trophies[id] ? ' done' : '') + (id === S.club ? ' mine' : '') + '" data-a="pickTeam" data-v="' + id + '">' + jersey(id, S.trophies[id] ? '🏆' : t.flag, 'sm') + '<span class="nm sm">' + esc(t.name) + '</span><span class="cnt ltri">' + albumCount(id) + '/' + n + '</span></button>';
     }).join('') + '</div>';
   },
   album: function () {
@@ -285,12 +285,17 @@ var screens = {
     }).join('') + '</div>';
   },
   albumTeam: function () {
-    var id = V.team, t = team(id), r = E.roster(id).sort(function (a, b) { return a.num - b.num; }), have = S.album[id] || [], full = have.length >= r.length;
-    return topbar('goAlbum', t.flag + ' ' + esc(t.name)) + '<div class="row sp"><span class="pill">מדבקות <b>' + have.length + '</b>/' + r.length + '</span>' +
-      (full ? '<span class="badge">🏆 אלבום מלא!</span>' : '<button class="small y" data-a="buyPack" data-v="' + id + '"' + (S.coins < REWARD.pack ? ' disabled' : '') + '>🎴 חפיסה (' + E.fmt(REWARD.pack) + ')</button>') + '</div>' +
-      (S.coins < REWARD.pack && !full ? '<p class="muted center small">צריך עוד ' + E.fmt(REWARD.pack - S.coins) + '. מתאמנים ומרוויחים!</p>' : '') +
-      '<div class="stickers gap-top">' + r.map(function (p) { return stickerHtml(p, have.indexOf(p.en) >= 0, (V.newStickers || []).indexOf(p.en) >= 0); }).join('') + '</div>' +
-      (id === S.club ? '<p class="center green gap-top">✔ זה המועדון שלך</p>' : '<button class="big g gap-top" data-a="setClub" data-v="' + id + '">👕 לבחור ב' + esc(t.name) + ' כמועדון שלי</button>');
+    var id = V.team, t = team(id), r = E.roster(id).sort(function (a, b) { return a.num - b.num; }), have = S.album[id] || [], full = have.length >= r.length, mine = id === S.club, rich = S.coins >= REWARD.pack;
+    // איך משיגים שחקנים: תמיד כתוב למעלה, עם כפתור אחד ברור
+    var how = full ? '<div class="card center"><span class="badge">🏆 אלבום מלא! כל השחקנים אצלך</span></div>' :
+      '<div class="card how' + (V.howPulse ? ' pulse' : '') + '" id="how"><h3 class="gold">🎁 איך משיגים שחקנים?</h3>' +
+      (mine ? '<p>מסיימים אימון ומקבלים <b>3 שחקנים</b> של ' + esc(t.name) + ' במתנה.</p><button class="big y" data-a="daily">⚽ להתאמן ולקבל 3 שחקנים</button>'
+        : '<p>קודם בוחרים את ' + esc(t.name) + ' כמועדון שלך. אחרי כל אימון תקבל <b>3 שחקנים</b> שלה.</p><button class="big g" data-a="setClub" data-v="' + id + '">👕 אני רוצה את ' + esc(t.name) + '</button>') +
+      '<p class="muted small gap-top">או קונים חפיסה של 3 שחקנים במטבעות:</p><button class="y" data-a="buyPack" data-v="' + id + '"' + (rich ? '' : ' disabled') + '>🎴 לקנות 3 שחקנים · ' + E.fmt(REWARD.pack) + '</button>' +
+      (rich ? '' : '<p class="muted small">יש לך ' + E.fmt(S.coins) + '. חסר עוד ' + E.fmt(REWARD.pack - S.coins) + '. מתאמנים ומרוויחים!</p>') + '</div>';
+    return topbar(V.albumBack === 'team' ? 'backTeam' : 'goAlbum', t.flag + ' ' + esc(t.name)) + how +
+      '<div class="row sp"><span class="pill">שחקנים <span class="ltri"><b>' + have.length + '</b>/' + r.length + '</span></span>' + (mine ? '<span class="pill green">✔ המועדון שלי</span>' : '') + '</div>' +
+      '<div class="stickers gap-top">' + r.map(function (p) { return stickerHtml(p, have.indexOf(p.en) >= 0, (V.newStickers || []).indexOf(p.en) >= 0); }).join('') + '</div>';
   },
   stats: function () {
     var ids = Object.keys(S.trophies);
@@ -646,10 +651,13 @@ var A = {
   },
   goComp: function () { V.screen = 'comp'; render(); },
   pickComp: function (v) { V.comp = v; V.screen = 'team'; render(); },
-  pickTeam: function (v) { V.team = v; V.newStickers = []; V.screen = 'albumTeam'; render(); },
+  pickTeam: function (v) { V.team = v; V.newStickers = []; V.albumBack = 'team'; V.howPulse = false; V.screen = 'albumTeam'; render(); },
+  backTeam: function () { V.screen = 'team'; render(); },
+  // נגיעה בשחקן נעול: מקפיצים את ההסבר איך משיגים אותו
+  howGet: function () { V.howPulse = true; render(); V.howPulse = false; var el = document.getElementById('how'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); },
   setClub: function (v) { if (D.teams[v]) { S.club = v; save(); render(); } },
   goAlbum: function () { V.screen = 'album'; V.newStickers = []; render(); },
-  goAlbumTeam: function (v) { V.team = v; V.newStickers = M && M.pack && S.club === v ? M.pack.map(function (p) { return p.en; }) : []; V.screen = 'albumTeam'; render(); },
+  goAlbumTeam: function (v) { V.albumBack = 'album'; V.team = v; V.newStickers = M && M.pack && S.club === v ? M.pack.map(function (p) { return p.en; }) : []; V.screen = 'albumTeam'; render(); },
   buyPack: function (v) { if (S.coins < REWARD.pack) return; S.coins -= REWARD.pack; var got = openPack(v, 3); V.newStickers = got.map(function (p) { return p.en; }); var tro = checkTrophy(v); save(); render(); if (tro) confetti(); },
   goStats: function () { V.screen = 'stats'; render(); },
   goParents: function () { V.screen = 'parents'; V.gateBad = false; V.bkMsg = ''; render(); },
