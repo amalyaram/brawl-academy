@@ -45,9 +45,29 @@ function fmt(m) {
 
 /* ---------- שמירה ---------- */
 function newState() {
-  return { v: 2, name: 'יהב', coins: 0, club: 'realmadrid', speech: true, voice: '', mathLang: 'mix', len: 'normal',
+  return { v: 2, name: 'יהב', nameEn: 'Yahav', coins: 0, club: 'realmadrid', speech: true, voice: '', mathLang: 'mix', len: 'normal',
     album: {}, trophies: {}, skills: {}, facts: {}, ink: {}, kit: '', days: {}, seen: {}, unlockAll: false,
     stats: { matches: 0, correct: 0, wrong: 0, earned: 0 } };
+}
+/* ---------- בחירת קול להקראה ----------
+   קודם הקול שנבחר בפינת ההורים. אחרת: הקול האיכותי ביותר בשפה (Premium, Enhanced), ובאנגלית עדיף בריטי.
+   קולות ה"בדיחה" של אפל (Grandpa, Rocko, Whisper...) נשמעים מוזר ועמום, ולכן לא נבחרים אף פעם. */
+var VOICE_BAD = /^(Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley|Albert|Bad News|Good News|Bahh|Bells|Boing|Bubbles|Cellos|Wobble|Fred|Jester|Junior|Kathy|Organ|Ralph|Superstar|Trinoids|Whisper|Zarvox)\b/i;
+var VOICE_PREF = ['Serena', 'Kate', 'Martha', 'Stephanie', 'Google UK English Female', 'Arthur', 'Oliver', 'Daniel', 'Google UK English Male'];
+function voiceScore(v, lang) {
+  var l = String(v.lang || '').replace('_', '-').toLowerCase(), want = lang.toLowerCase(), name = String(v.name || ''), id = name + ' ' + String(v.voiceURI || '');
+  if (l.slice(0, 2) !== want.slice(0, 2)) return -1;
+  if (VOICE_BAD.test(name) || /eloquence|novelty/i.test(id)) return -1;
+  var s = l === want ? 100 : 0;
+  if (/premium/i.test(id)) s += 40; else if (/enhanced/i.test(id)) s += 30; else if (/siri|natural|neural/i.test(id)) s += 20;
+  for (var i = 0; i < VOICE_PREF.length; i++) if (name.indexOf(VOICE_PREF[i]) === 0) { s += 15 - i; break; }
+  return s;
+}
+function pickVoice(list, lang, chosen) {
+  var best = null, bs = -1, i, s;
+  if (chosen) for (i = 0; i < list.length; i++) if (list[i].name === chosen && voiceScore(list[i], lang) >= 0) return list[i];
+  for (i = 0; i < list.length; i++) { s = voiceScore(list[i], lang); if (s > bs) { bs = s; best = list[i]; } }
+  return best;
 }
 function sk(S, id) { return S.skills[id] || (S.skills[id] = { st: 0, streak: 0, n: 0, ok: 0, hist: '', rev: 0, slip: 0, due: 0 }); }
 function st(S, id) { return S.skills[id] ? S.skills[id].st : 0; }
@@ -535,5 +555,5 @@ function streak(S, day) { var n = 0; for (var d = S.days[day] ? day : day - 1; S
 root.Engine = { REWARD: REWARD, skill: function (id) { return BY[id]; }, roster: roster, fmt: fmt, words: words, mkey: mkey, dkey: dkey,
   newState: newState, migrate: migrate, applyAssumed: applyAssumed, gen: gen, check: check, record: record, recordWrite: recordWrite, st: st,
   current: current, isOpen: isOpen, daily: daily, skillSession: skillSession, friendly: friendly, dueSkills: dueSkills, trackSkills: trackSkills,
-  card: card, stageProgress: stageProgress, factBox: factBox, weakFacts: weakFacts, streak: streak, shuffle: shuffle, pick: pick, rnd: rnd };
+  card: card, stageProgress: stageProgress, factBox: factBox, weakFacts: weakFacts, streak: streak, voiceScore: voiceScore, pickVoice: pickVoice, shuffle: shuffle, pick: pick, rnd: rnd };
 })(typeof window !== 'undefined' ? window : globalThis);

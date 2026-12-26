@@ -26,15 +26,6 @@ function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e
 /* ----- הקראה: אנגלית בריטית + עברית ----- */
 var voices = [];
 function loadVoices() { try { voices = speechSynthesis.getVoices() || []; } catch (e) { voices = []; } }
-function britishVoice() {
-  var i;
-  if (S.voice) for (i = 0; i < voices.length; i++) if (voices[i].name === S.voice) return voices[i];
-  var pref = ['Daniel', 'Google UK English Male', 'Google UK English Female', 'Kate', 'Serena', 'Arthur', 'Martha', 'Oliver'];
-  for (var p = 0; p < pref.length; p++) for (i = 0; i < voices.length; i++) if (voices[i].name.indexOf(pref[p]) === 0 && /en[-_]GB/i.test(voices[i].lang)) return voices[i];
-  for (i = 0; i < voices.length; i++) if (/en[-_]GB/i.test(voices[i].lang)) return voices[i];
-  for (i = 0; i < voices.length; i++) if (/^en/i.test(voices[i].lang)) return voices[i];
-  return null;
-}
 function utter(text, lang, opts) {
   opts = opts || {};
   root.__said = (root.__said || []).concat([text]).slice(-20);
@@ -43,16 +34,23 @@ function utter(text, lang, opts) {
     if (!opts.queue) speechSynthesis.cancel();
     if (!voices.length) loadVoices();
     var u = new SpeechSynthesisUtterance(text), v = null;
-    u.lang = lang; u.rate = opts.rate || (lang === 'he-IL' ? 0.9 : 0.85); u.pitch = opts.pitch || 1;
-    if (lang === 'he-IL') { for (var i = 0; i < voices.length; i++) if (/^he/i.test(voices[i].lang)) { v = voices[i]; break; } } else v = britishVoice();
+    u.lang = lang; u.rate = opts.rate || 0.9; u.pitch = 1; // גובה קול טבעי: קול מלאכותי "מתלהב" נשמע מוזר
+    v = E.pickVoice(voices, lang, lang === 'en-GB' ? S.voice : '');
     if (v) u.voice = v;
     speechSynthesis.speak(u);
   } catch (e) { }
 }
 function speak(text, opts) { utter(text, 'en-GB', opts); }
 function speakHe(text, opts) { utter(text, 'he-IL', opts); }
-var GOAL_CALLS = ['Goooooal!', 'Gooooal! What a strike!', 'Goooal! Brilliant!', 'Goooooal! Top corner!', 'Gooooal! Unbelievable!'];
-function speakGoal() { speak(E.pick(GOAL_CALLS), { rate: 0.95, pitch: 1.15 }); }
+// שבחים אישיים אחרי תשובה נכונה: נאמרים באנגלית בריטית ומוצגים עם תרגום. {n} = השם באנגלית, {h} = השם בעברית.
+var PRAISE = [['Well done, {n}!', 'כל הכבוד, {h}!'], ['{n}, you\'re a champion!', '{h}, אתה אלוף!'], ['Brilliant, {n}!', 'מבריק, {h}!'], ['{n}, you\'re a star!', '{h}, אתה כוכב!'],
+  ['Great goal, {n}!', 'איזה גול, {h}!'], ['Fantastic, {n}!', 'פנטסטי, {h}!'], ['{n}, you\'re the best!', '{h}, אתה הכי טוב!'], ['Well played, {n}!', 'שיחקת אותה, {h}!']];
+function nameEn() { var n = String(S.nameEn || '').trim(); return n || (/^[A-Za-z][A-Za-z '-]*$/.test(S.name) ? S.name : ''); }
+function praise() {
+  var p = E.pick(PRAISE), n = nameEn();
+  return { en: n ? p[0].replace('{n}', n) : p[0].replace('{n}, y', 'Y').replace(', {n}', ''), he: p[1].replace('{h}', S.name) };
+}
+function speakGoal(p) { speak(p.en, { rate: 0.95 }); }
 if ('speechSynthesis' in root) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
 
 /* ----- רכיבים ----- */
@@ -303,7 +301,7 @@ var screens = {
     if (!V.gateOk) return topbar('goHome', '👨‍👩‍👦 פינת ההורים') + '<div class="card center"><p>רק להורים. כמה זה <b class="ltri">7 × 8</b>?</p><input type="text" id="gateIn" inputmode="numeric" maxlength="3" autocomplete="off"><div class="gap-top"><button class="y" data-a="gate">כניסה</button></div>' + (V.gateBad ? '<p class="red">לא בדיוק. נסו שוב.</p>' : '') + '</div>';
     var day = today(), c = E.card(S), wq = 0, wok = 0, wd = 0, weak = E.weakFacts(S), i;
     for (i = 0; i < 7; i++) if (S.days[day - i]) { wd++; wq += S.days[day - i].q; wok += S.days[day - i].ok; }
-    var opts = voices.filter(function (v) { return /^en/i.test(v.lang); });
+    var opts = voices.filter(function (v) { return E.voiceScore(v, 'en-GB') >= 0; }).sort(function (a, b) { return E.voiceScore(b, 'en-GB') - E.voiceScore(a, 'en-GB'); });
     var prog = ['math', 'eng', 'write'].map(function (tr) {
       return '<h3>' + C.tracks[tr].icon + ' ' + C.tracks[tr].he + '</h3>' + E.stageProgress(S, tr).filter(function (p) { return p.total; }).map(function (p) {
         return '<div class="prow"><span class="grow">' + esc(p.he) + ' <span class="ytag">' + p.y + '</span></span><span class="bar"><i style="width:' + Math.round(p.done / p.total * 100) + '%"></i></span><span class="num">' + (p.soon ? 'בקרוב' : p.done + '/' + p.total) + '</span></div>';
@@ -317,14 +315,15 @@ var screens = {
       '<div class="card"><h3 class="gold">עובדות שכדאי לחזק</h3>' + (weak.length ? '<div class="chips ltr">' + weak.slice(0, 24).map(function (w) { return '<span class="chip b1">' + w + '</span>'; }).join('') + '</div>' : '<p class="muted">אין כרגע. עובדה נכנסת לכאן אחרי טעות, ויוצאת אחרי תשובה נכונה.</p>') + '</div>' +
       '<div class="card"><h3 class="gold">הגדרות</h3>' +
       '<label class="set"><span>שם</span><input type="text" id="nameIn" value="' + esc(S.name) + '" maxlength="14"></label>' +
+      '<label class="set"><span>השם באנגלית (לשבחים בקול)</span><input type="text" id="nameEnIn" dir="ltr" value="' + esc(S.nameEn || '') + '" maxlength="14" autocapitalize="words" autocomplete="off"></label>' +
       '<div class="set"><span>שפת שאלות החשבון</span>' + seg('setLang', S.mathLang, [['he', 'עברית'], ['mix', 'עברית + English'], ['en', 'English']]) + '</div>' +
       '<div class="set"><span>אורך האימון היומי</span>' + seg('setLen', S.len, [['short', 'קצר'], ['normal', 'רגיל']]) + '</div>' +
       '<label class="set"><span>🔊 הקראה</span><span class="toggle ' + (S.speech ? 'on' : '') + '" data-a="toggleSpeech"></span></label>' +
       '<label class="set"><span>קול אנגלי</span><select id="voiceSel"><option value="">אוטומטי (בריטי)</option>' + opts.map(function (v) { return '<option value="' + esc(v.name) + '"' + (S.voice === v.name ? ' selected' : '') + '>' + esc(v.name) + ' (' + esc(v.lang) + ')</option>'; }).join('') + '</select></label>' +
-      '<div class="row wrap"><button class="small gray" data-a="testVoice">🔊 thirty divided by ten</button><button class="small gray" data-a="testHe">🔊 בדיקה בעברית</button></div>' +
+      '<div class="row wrap"><button class="small gray" data-a="testVoice">🔊 בדיקה באנגלית</button><button class="small gray" data-a="testHe">🔊 בדיקה בעברית</button></div>' +
       '<label class="set"><span>לפתוח את כל המיומנויות</span><span class="toggle ' + (S.unlockAll ? 'on' : '') + '" data-a="toggleUnlock"></span></label>' +
       '<label class="set"><span>🎓 תדריכי המאמן</span><button class="small gray" data-a="resetSeen">להראות שוב</button></label>' +
-      '<p class="muted small">באייפד: הגדרות ← נגישות ← תוכן מדובר ← קולות ← אנגלית (בריטניה) ← Daniel/Kate, כדי להוריד קול בריטי איכותי.</p></div>' +
+      '<p class="muted small">הקול מגיע מהאייפד עצמו. לקול בריטי צלול יותר: הגדרות ← נגישות ← תוכן מדובר ← קולות ← אנגלית ← אנגלית (בריטניה) ← Serena או Kate ← להוריד את הגרסה המשופרת (Enhanced). אחר כך לבחור אותו כאן ב"קול אנגלי" וללחוץ "בדיקה באנגלית".</p></div>' +
       '<div class="card flat"><h3>חוק הפרסים של יהב</h3><p class="muted small">חיבור 5 · חיסור 10 · אנגלית 15 · כתיבה 15 · כפל 30 · חילוק 50 (במיליונים). בניסיון שני חצי. אחרי פתרון משותף 2. סיום אימון: +50 וחפיסת מדבקות.</p></div>' +
       '<div class="card"><h3 class="gold">💾 גיבוי ההתקדמות</h3><p class="muted small">ההתקדמות נשמרת רק במכשיר ובכתובת האלה. כדי לעבור מכשיר או כתובת: "הצג גיבוי", להעתיק את הטקסט, להדביק אותו כאן במכשיר השני וללחוץ "שחזר".</p>' +
       '<textarea id="bkText" rows="3" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="backup"></textarea>' +
@@ -446,9 +445,10 @@ function renderQuestion(q, sk) {
 function renderFeedback() {
   var f = M.fb, q = M.q, sk = E.skill(q.skill), last = M.i + 1 >= M.items.length, rv = q.reveal;
   var reveal = rv ? '<div class="reveal"><span class="pic">' + rv.pic + '</span><b>' + esc(rv.w) + '</b><span>' + esc(rv.he) + '</span></div>' : '';
+  var pr = f.praise ? '<p class="praise"><b class="ltri">' + esc(f.praise.en) + '</b><span>' + esc(f.praise.he) + '</span></p>' : '';
   var btn = '<button class="big ' + (f.ok ? 'g' : 'o') + '" data-a="next">' + (last ? '🏁 לסיום' : f.ok ? 'הבא ▶' : 'הבנתי ▶') + '</button>';
-  if (f.write) return '<div class="fb good"><div class="box"><div class="big">' + '⭐'.repeat(f.stars) + '</div><h2>כתבת ' + q.digit + '!</h2>' + myJersey('lg', String(q.digit)) + '<p class="muted">הספרה שלך על החולצה</p>' + (f.up ? '<p class="green">עלית מדרגה: ' + ['', 'על הקו ✔', 'על הנקודות ✔', 'מהזיכרון ✔'][q.mode] + '</p>' : '') + '<div class="reward">+' + E.fmt(f.reward) + ' 🪙</div>' + btn + '</div></div>';
-  if (f.ok) return '<div class="fb good"><div class="box"><div class="big">' + (f.first ? '⚽ גול!' : '🎯 גול בניסיון שני!') + '</div>' + (reveal || '<div class="ans">' + eqHtml(q.eq) + '</div>') +
+  if (f.write) return '<div class="fb good"><div class="box"><div class="big">' + '⭐'.repeat(f.stars) + '</div><h2>כתבת ' + q.digit + '!</h2>' + pr + myJersey('lg', String(q.digit)) + '<p class="muted">הספרה שלך על החולצה</p>' + (f.up ? '<p class="green">עלית מדרגה: ' + ['', 'על הקו ✔', 'על הנקודות ✔', 'מהזיכרון ✔'][q.mode] + '</p>' : '') + '<div class="reward">+' + E.fmt(f.reward) + ' 🪙</div>' + btn + '</div></div>';
+  if (f.ok) return '<div class="fb good"><div class="box"><div class="big">' + (f.first ? '⚽ גול!' : '🎯 גול בניסיון שני!') + '</div>' + pr + (reveal || '<div class="ans">' + eqHtml(q.eq) + '</div>') +
     (sk.tr === 'math' && S.mathLang !== 'he' && q.say ? '<p class="qen" data-a="sayEq">' + esc(q.say) + ' <span class="mini">🔊</span></p>' : '') +
     '<div class="reward">+' + E.fmt(f.reward) + ' 🪙</div>' + (f.ev.star >= 2 ? '<div class="badge ultra">' + '⭐'.repeat(f.ev.star) + ' ' + (f.ev.star === 2 ? 'שלטת ב' : 'זוכר מצוין את ') + esc(sk.he) + '!</div>' : '') + (f.ev.green ? '<p class="green">🟩 עוד משבצת ירוקה בלוח הכפל!</p>' : '') + btn + '</div></div>';
   return '<div class="fb bad"><div class="box"><div class="coach">🧑‍🏫 בוא נראה יחד</div>' + reveal + '<ol class="steps">' + q.steps.map(function (s) { return '<li>' + bidi(s) + '</li>'; }).join('') + '</ol>' + (reveal ? '' : '<div class="ans">' + eqHtml(q.eq) + '</div>') +
@@ -507,8 +507,8 @@ function goal() {
   pay(reward); M.goals++; S.stats.correct++;
   if (q.fact) { M.recent.push(q.fact); if (M.recent.length > 3) M.recent.shift(); }
   if (M.tries >= 2) requeue();
-  M.fb = { ok: true, reward: reward, first: first, ev: ev };
-  save(); render(); speakGoal();
+  M.fb = { ok: true, reward: reward, first: first, ev: ev, praise: praise() };
+  save(); render(); speakGoal(M.fb.praise);
   if (sk.tr === 'eng') { var w = q.sayAfter || (q.reveal && q.reveal.w) || ''; if (w) speak(w, { queue: true }); }
   else if (S.mathLang !== 'he' && q.say) speak(q.say, { queue: true });
 }
@@ -632,8 +632,8 @@ var A = {
     S.ink[q.digit] = Wr.compact(Wr.normalize(strokes));
     var up = E.recordWrite(S, q.digit, q.mode, today());
     pay(q.reward); M.goals++; S.stats.correct++;
-    M.fb = { ok: true, write: true, stars: r.stars, reward: q.reward, up: up };
-    save(); render(); speakGoal(); speak(q.say, { queue: true });
+    M.fb = { ok: true, write: true, stars: r.stars, reward: q.reward, up: up, praise: praise() };
+    save(); render(); speakGoal(M.fb.praise); speak(q.say, { queue: true });
   },
   wSkip: function () { if (M && M.q.kind === 'write') { M.fb = { ok: false }; A.next(); } },
   kitAdd: function (v) { S.kit = (String(S.kit || '') + v).slice(-2); save(); render(); },
@@ -658,7 +658,7 @@ var A = {
   setLen: function (v) { S.len = v; save(); render(); },
   toggleSpeech: function () { S.speech = !S.speech; save(); render(); },
   toggleUnlock: function () { S.unlockAll = !S.unlockAll; save(); render(); },
-  testVoice: function () { speak('thirty divided by ten equals three', { force: true }); },
+  testVoice: function () { speak(praise().en + ' Thirty divided by ten equals three.', { force: true }); },
   testHe: function () { speakHe('30 לחלק במסי שווה 3', { force: true }); },
   bkShow: function () {
     var el = document.getElementById('bkText'), m = document.getElementById('bkMsg'); if (!el) return;
@@ -687,6 +687,7 @@ document.addEventListener('click', function (e) {
 });
 document.addEventListener('change', function (e) {
   if (e.target.id === 'nameIn') { S.name = e.target.value.trim() || 'יהב'; save(); }
+  if (e.target.id === 'nameEnIn') { S.nameEn = e.target.value.replace(/[^A-Za-z '-]/g, '').trim(); save(); }
   if (e.target.id === 'voiceSel') { S.voice = e.target.value; save(); }
 });
 document.addEventListener('keydown', function (e) {
